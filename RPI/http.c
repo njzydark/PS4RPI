@@ -18,6 +18,7 @@ struct download_file_cb_args {
 	uint64_t data_size;
 	uint64_t actual_size;
 	uint64_t content_length;
+	uint64_t full_length;
 	uint8_t* chunk;
 	size_t chunk_size;
 	bool is_partial;
@@ -36,6 +37,8 @@ static int download_file_cb(void* arg, int req_id, int status_code, uint64_t con
 static int do_request(const char* url, int method, const void* data, size_t data_size, const char** headers, size_t header_count, request_cb_t* cb, void* arg);
 
 static inline bool is_good_status(int status_code);
+
+static uint64_t get_content_range_total(int req_id);
 
 bool http_init(void) 
 {
@@ -174,7 +177,8 @@ bool http_download_file(const char* url, uint8_t** data, uint64_t* data_size, ui
 		++header_count;
 	}
 
-	if (offset > 0 && args.data_size > 0) {
+	/* Always ask for only the bytes we read, so the server doesn't start sending the whole file */
+	if (args.data_size > 0 && args.data_size != (uint64_t)-1) {
 		snprintf(range_str, sizeof(range_str), "bytes=%" PRIu64 "-%" PRIu64, offset, offset + args.data_size - 1);
 		headers[header_count * 2 + 0] = "Range";
 		headers[header_count * 2 + 1] = range_str;
@@ -197,7 +201,7 @@ bool http_download_file(const char* url, uint8_t** data, uint64_t* data_size, ui
 		*data_size = args.actual_size;
 	}
 	if (total_size) {
-		*total_size = args.content_length;
+		*total_size = args.full_length ? args.full_length : args.content_length;
 	}
 
 	status = true;
@@ -358,6 +362,10 @@ static int download_file_cb(void* arg, int req_id, int status_code, uint64_t con
 
 	if (content_length_type != ORBIS_HTTP_CONTENTLEN_EXIST) {
 		content_length = UINT64_MAX;
+	}
+
+	if (status_code == 206) {
+		args->full_length = get_content_range_total(req_id);
 	}
 
 	if (args->data_size == (uint64_t)-1) {
@@ -521,4 +529,36 @@ err:
 
 static inline bool is_good_status(int status_code) {
 	return (status_code == 200 || status_code == 206);
+}
+
+/* Full file size from a 206 response's "Content-Range: bytes a-b/total", or 0 if unknown */
+static uint64_t get_content_range_total(int req_id) {
+	static const char name[] = "content-range:";
+	char* headers = NULL;
+	size_t size = 0;
+	size_t i, j;
+
+	if (sceHttpGetAllResponseHeaders(req_id, &headers, &size) || !headers) {
+		return 0;
+	}
+
+	for (i = 0; i + sizeof(name) - 1 <= size; ++i) {
+		if (i > 0 && headers[i - 1] != '\n') {
+			continue;
+		}
+		if (strncasecmp(headers + i, name, sizeof(name) - 1) != 0) {
+			continue;
+		}
+		for (j = i + sizeof(name) - 1; j < size && headers[j] != '/' && headers[j] != '\r' && headers[j] != '\n'; ++j);
+		if (j < size && headers[j] == '/') {
+			uint64_t total = 0;
+			for (++j; j < size && headers[j] >= '0' && headers[j] <= '9'; ++j) {
+				total = total * 10 + (uint64_t)(headers[j] - '0');
+			}
+			return total;
+		}
+		return 0;
+	}
+
+	return 0;
 }
