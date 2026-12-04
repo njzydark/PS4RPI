@@ -377,9 +377,13 @@ static inline bool handle_api_install_direct(sb_Stream* s, const json_t* root) {
 
 		char *dst = encodeURI(unescaped_url);
 
-		piece_urls[i++] = dst;
+		free(unescaped_url);
 		unescaped_url = NULL;
-		dst = NULL;
+		if (!dst) {
+			THROW_ERROR("No memory.");
+		}
+
+		piece_urls[i++] = dst;
 	}
 
 	make_tmp_name(tmp_name, sizeof(tmp_name));
@@ -1641,7 +1645,10 @@ char to_hex(char code) {
 }
 
 char *encodeURI(char *str) {
-  char *pstr = str, *buf = malloc(strlen(str) * 3 + 1), *pbuf = buf;
+  unsigned char *pstr = (unsigned char *)str;
+  char *buf = malloc(strlen(str) * 3 + 1), *pbuf = buf;
+  if (!buf)
+    return NULL;
   while (*pstr) {
     if (isalnum(*pstr) || *pstr == '-' || *pstr == '_' || *pstr == '.' || *pstr == '~' || *pstr == '+' || *pstr == ':' || *pstr == '/' || *pstr == '@') 
       *pbuf++ = *pstr;
