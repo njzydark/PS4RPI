@@ -73,6 +73,15 @@ static void cleanup_temp_files(void);
 
 static char* encodeURI(char *src);
 
+static uint32_t s_tmp_name_counter = 0;
+
+/* Unique per install, even for several installs within the same second */
+static void make_tmp_name(char* buf, size_t size) {
+	uint32_t n = __atomic_add_fetch(&s_tmp_name_counter, 1, __ATOMIC_SEQ_CST);
+
+	snprintf(buf, size, "tmp_%" PRIxMAX "_%" PRIx32, (uintmax_t)time(NULL), n);
+}
+
 static const struct handler_desc s_get_handlers[] = {
 	{ "/static/", &handle_static, true },
 	{ "/api/install", &handle_api_install, false },
@@ -373,7 +382,7 @@ static inline bool handle_api_install_direct(sb_Stream* s, const json_t* root) {
 		dst = NULL;
 	}
 
-	snprintf(tmp_name, sizeof(tmp_name), "tmp_%" PRIxMAX, (uintmax_t)(s->init_time) ^ (uint32_t)(uintptr_t)s);
+	make_tmp_name(tmp_name, sizeof(tmp_name));
 
 	snprintf(ref_pkg_json_path, sizeof(ref_pkg_json_path), "%s/%s.json", s_work_dir, tmp_name);
 	snprintf(param_sfo_path, sizeof(param_sfo_path), "%s/%s.sfo", s_work_dir, tmp_name);
@@ -558,7 +567,7 @@ static inline bool handle_api_install_ref_pkg_url(sb_Stream* s, const json_t* ro
 		THROW_ERROR("Unable to extract pieces URLs for %s'.", unescaped_url);
 	}
 
-	snprintf(tmp_name, sizeof(tmp_name), "tmp_%" PRIxMAX, (uintmax_t)(s->init_time) ^ (uint32_t)(uintptr_t)s);
+	make_tmp_name(tmp_name, sizeof(tmp_name));
 
 	snprintf(ref_pkg_json_path, sizeof(ref_pkg_json_path), "%s/%s.json", s_work_dir, tmp_name);
 	snprintf(param_sfo_path, sizeof(param_sfo_path), "%s/%s.sfo", s_work_dir, tmp_name);
