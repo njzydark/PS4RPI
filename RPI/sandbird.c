@@ -1010,6 +1010,8 @@ int sb_poll_server(sb_Server *srv) {
     /* Create processing thread */
     err = pthread_create(&thr, NULL, &conn_thread, st);
     if (err) goto fail;
+    /* Nobody joins these threads, so detach them or every request leaks one */
+    pthread_detach(thr);
 
     sockfd = INVALID_SOCKET;
   }
